@@ -1,10 +1,13 @@
-from dataclasses import dataclass
-import random
-import math
+import argparse
 import heapq
+import math
+import random
+import statistics
+from collections import deque
+from dataclasses import dataclass
 
 @dataclass(frozen=False) #Unchangeable dataclass
-class params :
+class Params :
     # Define the parameters for the model
     N1: int = 5  # Number of places in Queue 1
     N2: int = 11 # Number of places in Queue 2
@@ -157,3 +160,79 @@ class Simulator:
         return out
 
 
+
+# ---------------------------------------------------------------- output analysis
+def t_value(df, confidence=0.95):
+    """Student-t critical value t_{alpha/2, df}."""
+    try:
+        from scipy.stats import t
+        return float(t.ppf(1 - (1 - confidence) / 2, df))
+    except ImportError:                      # approximation, only for 95 %
+        z = 1.959964
+        return z + (z**3 + z) / (4 * df) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2)
+
+
+def summarize(samples, confidence=0.95):
+    """Mean and half-width of the confidence interval over independent replications."""
+    data = [x for x in samples if not math.isnan(x)]
+    if not data:
+        return float("nan"), float("nan")
+    mean = statistics.fmean(data)
+    if len(data) < 2:
+        return mean, float("nan")
+    half = t_value(len(data) - 1, confidence) * statistics.stdev(data) / math.sqrt(len(data))
+    return mean, half
+
+
+def replicate(params, policy, t_end, reps=30, seed=1, priority_class=1):
+    """Run 'reps' independent replications; return {metric: (mean, half_width)}."""
+    if reps < 2:
+        raise ValueError("at least 2 replications are needed for a confidence interval")
+    runs = [Simulator(params, policy, seed, r, priority_class).run(t_end) for r in range(reps)]
+    return {key: summarize([run[key] for run in runs]) for key in runs[0]}
+
+
+def print_report(res, policy, t_end, reps, priority_class):
+    name = POLICY_NAMES[policy] + (f" (type {priority_class} first)" if policy == 1 else "")
+    print(f"\nPolicy {policy}: {name}   interval [0, {t_end:g}] min   {reps} replications")
+    print("Values are: mean +/- 95% confidence half-width\n")
+    print(f"{'metric':<30}{'whole system':>20}{'type 1':>20}{'type 2':>20}")
+    rows = [("throughput [req/min]", "throughput"), ("loss rate [req/min]", "loss_rate"),
+            ("loss probability", "loss_probability"), ("mean response time [min]", "response_time"),
+            ("mean number in system", "mean_in_system")]
+    for label, key in rows:
+        cells = "".join(f"{res[key + s][0]:>11.4f} +/-{res[key + s][1]:6.4f}" for s in ("", "_1", "_2"))
+        print(f"{label:<30}{cells}")
+    print(f"{'server utilization':<30}{res['utilization'][0]:>11.4f} +/-{res['utilization'][1]:6.4f}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Two-class single-server queue simulator")
+    ap.add_argument("--student-id", type=int, help="policy = student ID mod 3")
+    ap.add_argument("--policy", type=int, choices=(0, 1, 2), help="force a policy")
+    ap.add_argument("--time", type=float, help="final time t in minutes")
+    ap.add_argument("--reps", type=int, default=30, help="independent replications (default 30)")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--priority-class", type=int, choices=(1, 2), default=1)
+    ap.add_argument("--trace", type=int, default=0, help="print the first K events of one run")
+    args = ap.parse_args()
+
+    policy = args.policy
+    if policy is None:
+        sid = args.student_id if args.student_id is not None else int(input("Student ID: "))
+        policy = sid % 3
+        print(f"pol = {sid} mod 3 = {policy} ({POLICY_NAMES[policy]})")
+    t_end = args.time if args.time is not None else float(input("Final time t [minutes]: "))
+    if not (0 < t_end < math.inf):
+        ap.error("t must be a positive finite number")
+
+    params = Params()
+    if args.trace:
+        print("\nTrace of replication 0:")
+        Simulator(params, policy, args.seed, 0, args.priority_class).run(t_end, trace=args.trace)
+    res = replicate(params, policy, t_end, args.reps, args.seed, args.priority_class)
+    print_report(res, policy, t_end, args.reps, args.priority_class)
+
+
+if __name__ == "__main__":
+    main()

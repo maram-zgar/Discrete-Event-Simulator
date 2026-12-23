@@ -229,3 +229,135 @@ All metrics are calculated for the entire system and separately for each request
 The `ratio()` helper returns `NaN` when its denominator is zero, since the corresponding metric cannot be defined in that case.
 
 **Important distinction:** Throughput and loss rate are measured per unit of time, whereas loss probability is a proportion of incoming requests.
+
+### Statistical output analysis
+
+A single simulation run can produce results that depend heavily on random variations. To obtain more reliable estimates, the simulator performs multiple independent replications.
+
+Each replication starts with an empty system and uses independent random streams.
+
+#### `t_value()`
+
+Calculates the critical value of the Student's t-distribution for a given confidence level and degrees of freedom.
+
+The function first tries to use `scipy.stats`. If SciPy is not installed, it uses an approximation for the 95% confidence level.
+
+#### `summarize()`
+
+Calculates the mean and confidence interval half-width from the results of independent replications.
+
+First, it removes undefined values (`NaN`), then calculates the sample mean:
+
+$$
+\bar{x} = \frac{1}{n}\sum_{i=1}^{n}x_i
+$$
+
+The confidence interval half-width is:
+
+$$
+H = t_{\alpha/2,n-1}\frac{s}{\sqrt{n}}
+$$
+
+Where:
+- $n$ = number of valid replications.
+- $s$ = sample standard deviation.
+- $t_{\alpha/2,n-1}$ = Student's t critical value.
+- $H$ = confidence interval half-width.
+
+The final result is presented as:
+
+$$
+\boxed{\bar{x} \pm H}
+$$
+
+For a 95% confidence level, this represents the estimated mean and its confidence interval.
+
+#### `replicate()`
+
+Runs the simulator multiple times (30 by default).
+
+Each replication:
+- Starts from an empty system.
+- Uses the same system parameters and selection policy.
+- Receives a different replication index to generate independent random streams.
+- Calculates its own performance metrics.
+
+The function then combines the results and calculates the mean and confidence interval for every metric.
+
+#### `print_report()`
+
+Displays the simulation results in a readable table.
+
+It reports:
+- Throughput.
+- Loss rate.
+- Loss probability.
+- Mean response time.
+- Mean number of requests in the system.
+- Server utilization.
+
+Results are presented for the whole system and separately for each request class, where applicable.
+
+### Command-line interface: `main()`
+
+The `main()` function allows the user to configure and execute the simulation.
+
+The program accepts the following arguments:
+
+| Argument | Purpose | Default |
+|---|---|---|
+| `--student-id` | Calculates the required policy using student ID modulo 3. | User input |
+| `--policy` | Manually selects policy 0, 1 or 2. | Derived from student ID |
+| `--time` | Sets the final simulation time in minutes. | User input |
+| `--reps` | Number of independent replications. | 30 |
+| `--seed` | Base random seed for reproducibility. | 1 |
+| `--priority-class` | Selects the priority class for policy 1. | 1 |
+| `--trace` | Prints the first K events of a simulation run for debugging. | 0 |
+
+If the student ID is provided, the policy is determined using:
+
+$$
+\boxed{pol = student\_ID \bmod 3}
+$$
+
+If no student ID or policy is supplied, the program asks for the student ID at runtime.
+
+Similarly, if the final simulation time is not provided through `--time`, the program requests it from the user.
+
+The program validates that the final time is positive and finite before starting the simulation.
+
+### Running the simulator
+
+The program can be executed in several ways:
+
+**Interactive execution:**
+
+```bash
+python simulator.py
+```
+
+**Using a student ID and simulation time:**
+
+```bash
+python simulator.py --student-id 123456 --time 1000
+```
+
+**Manually selecting a policy:**
+
+```bash
+python simulator.py --policy 2 --time 1000
+```
+
+**Changing the number of replications:**
+
+```bash
+python simulator.py --student-id 123456 --time 1000 --reps 100
+```
+
+**Displaying the first 15 events for debugging:**
+
+```bash
+python simulator.py --policy 2 --time 100 --trace 15
+```
+
+The final output provides the estimated performance metrics together with their 95% confidence interval half-widths.
