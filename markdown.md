@@ -9,7 +9,7 @@ One server handles two request types, each with its own finite queue. Over long 
 - queue[1], queue[2]: the arrival times of th ewaiting requests
 - server: idle, or the class and arrival time of th request in service
 - last_served: needed for alternating
-- fel: the list of future events
+- fel (Future Event List): a priority queue containing upcoming events ordered by scheduled time
 
 
 ## 2. Identify the dependent and independent events which the system is subject to.
@@ -82,3 +82,54 @@ $$
 
 The function produces both interarrival times (rate $\lambda$) and service times (rate $\mu$). Exponential interarrival times are what make the arrivals a Poisson process.
 
+### Event scheduling and service management
+
+The simulator uses a **Future Event List (FEL)** to keep track of upcoming events. It is implemented using Python's `heapq`, which maintains events in chronological order. Each event is stored as a tuple containing its scheduled time and event type.
+
+#### `schedule()`
+
+Adds a new event to the Future Event List. The earliest event is always processed first.
+
+#### `start_service()`
+
+Starts serving a request when the server is available. It:
+- Stores the request class and its original arrival time.
+- Updates `last_served`, which is needed for the alternating policy.
+- Generates an exponential service duration using the corresponding service rate ($\mu_1$ or $\mu_2$).
+- Schedules a departure event.
+
+#### `select_queue()`
+
+Implements the three request-selection policies:
+
+| Policy | Selection rule |
+|---|---|
+| 0 – Random | Randomly selects one of the two non-empty queues. |
+| 1 – Priority | Always favours the configured priority class. |
+| 2 – Alternating | Alternates between the two request classes. If the preferred queue is empty, it selects the other one. |
+
+If only one queue contains requests, it is selected regardless of the policy. If both are empty, the server remains idle.
+
+### Event handling
+
+#### `arrival()`
+
+Handles incoming requests independently for each class:
+1. Schedules the next arrival using the corresponding arrival rate ($\lambda_1$ or $\lambda_2$).
+2. Increments the arrival counter.
+3. If the server is idle, the request immediately enters service.
+4. Otherwise, if its queue has available capacity, the request joins the queue.
+5. If the queue is full, the request is discarded and the loss counter is incremented.
+
+The arrival time is stored so that the response time can later be calculated.
+
+#### `departure()`
+
+Handles the completion of a service:
+1. Increments the completed-request counter for the corresponding class.
+2. Calculates and accumulates its response time (time spent waiting + time in service).
+3. Frees the server.
+4. Applies the selected queue policy to choose the next request.
+5. If a request is waiting, it immediately starts service.
+
+**Important:** Services are non-preemptive. Once a request starts being served, it continues until completion, regardless of which requests arrive afterward.
