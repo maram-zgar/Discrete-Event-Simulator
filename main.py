@@ -6,7 +6,7 @@ import math
 class params :
     # Define the parameters for the model
     N1: int = 5  # Number of places in Queue 1
-    N1: int = 11 # Number of places in Queue 2
+    N2: int = 11 # Number of places in Queue 2
     lam1: float = 1 / 1.0  # Arrival rates [req/min]
     lam2: float = 1 / 2.0
     mu1: float = 1 / 0.5  # Service rates [req/min]
