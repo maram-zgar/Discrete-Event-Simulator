@@ -298,6 +298,34 @@ It reports:
 
 Results are presented for the whole system and separately for each request class, where applicable.
 
+### Trajectory plotting: `plot_trajectory()`
+
+The `--plot` option draws how the system evolves over $[0,t]$ for **replication 0**. The results table still uses all replications.
+
+During the run, `run()` stores one record in `path` after each event, plus an initial record at time 0 and a final one at $t$. Each record holds:
+
+- The event time.
+- The length of each queue.
+- The server status (0 = idle, 1 = type 1, 2 = type 2).
+- The number of requests of each type in the system.
+- Whether a request was dropped at that event.
+
+The figure has three step plots sharing the time axis, since the state only changes at events:
+
+| Panel | Content |
+|---|---|
+| Queue lengths | Waiting requests per queue, capacities $N_1$ and $N_2$ as dashed lines, dropped requests as red crosses |
+| Requests in system | Queued plus in service, per type and in total |
+| Server status | Idle, serving type 1, or serving type 2 |
+
+The `last_dropped` flag also adds a `DROPPED (Buffer Full)` tag to the trace printed by `--trace`.
+
+Plotting requires `matplotlib` (`pip install matplotlib`). If it is missing, the program prints a message and skips the plot.
+
+```bash
+python simulator.py --policy 2 --time 100 --plot
+```
+
 ### Command-line interface: `main()`
 
 The `main()` function allows the user to configure and execute the simulation.
@@ -313,6 +341,7 @@ The program accepts the following arguments:
 | `--seed` | Base random seed for reproducibility. | 1 |
 | `--priority-class` | Selects the priority class for policy 1. | 1 |
 | `--trace` | Prints the first K events of a simulation run for debugging. | 0 |
+| `--plot` | Plots queues, requests in system and server status for replication 0. | Off |
 
 If the student ID is provided, the policy is determined using:
 

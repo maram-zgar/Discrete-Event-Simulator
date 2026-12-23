@@ -6,7 +6,7 @@ import statistics
 from collections import deque
 from dataclasses import dataclass
 
-@dataclass(frozen=False) #Unchangeable dataclass
+@dataclass(frozen=True) #Unchangeable dataclass
 class Params :
     # Define the parameters for the model
     N1: int = 5  # Number of places in Queue 1
@@ -72,6 +72,7 @@ class Simulator:
             self.queue[cls].append(self.clock)       # remember the arrival time
         else:                                        # buffer full: request discarded
             self.lost[cls] += 1
+            self.last_dropped = cls
 
     def departure(self):
         cls, arrival_time = self.server
@@ -108,6 +109,7 @@ class Simulator:
         self.clock = 0.0
         self.queue = {1: deque(), 2: deque()}
         self.server = None
+        self.last_dropped = False
         self.last_served = 2          # so that 'alternating' starts by preferring type 1
         # --- statistics
         self.arrivals = {1: 0, 2: 0}
@@ -126,8 +128,14 @@ class Simulator:
         while True:
             time, event = heapq.heappop(self.fel)    # 1. next event
             self.accumulate(time)                    # 2. statistics of the elapsed interval
-            self.clock = time                        # 3. advance the clock (next-event)
+            self.clock = time 
+            self.last_dropped = False
+                                   # 3. advance the clock (next-event)
             if event == END:
+                if path is not None:
+                    srv = 0 if self.server is None else self.server[0]
+                    path.append((time, len(self.queue[1]), len(self.queue[2]), srv,
+                                 self.number_in_system(1), self.number_in_system(2), False))
                 break
             before = self.snapshot() if count < trace else ""
             if event == DEPARTURE:                   # 4. change state, schedule events
@@ -135,10 +143,13 @@ class Simulator:
             else:
                 self.arrival(1 if event == ARRIVAL_1 else 2)
             if count < trace:
-                print(f"t={time:8.3f}  {EVENT_NAMES[event]:<15} [{before}] -> [{self.snapshot()}]")
+                drop_tag = "  <-- DROPPED (Buffer Full)" if self.last_dropped else ""
+                print(f"t={time:8.3f}  {EVENT_NAMES[event]:<15} [{before}] -> [{self.snapshot()}]{drop_tag}")
                 count += 1
             if path is not None:
-                path.append((time, len(self.queue[1]), len(self.queue[2])))
+                srv = 0 if self.server is None else self.server[0]
+                path.append((time, len(self.queue[1]), len(self.queue[2]), srv, 
+                            self.number_in_system(1), self.number_in_system(2), self.last_dropped))
         return self.results(t_end)
 
     def results(self, t):
@@ -159,6 +170,60 @@ class Simulator:
         out["utilization"] = self.busy_time / t
         return out
 
+
+# ---------------------------------------------------------------- plotting
+def plot_trajectory(path, params, policy, t_end):
+    """Plot queue lengths, requests in system, and server state using step plots."""
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("\n[!] matplotlib is not installed. Run 'pip install matplotlib' to generate plots.")
+        return
+
+    times = [p[0] for p in path]
+    q1 = [p[1] for p in path]
+    q2 = [p[2] for p in path]
+    srv = [p[3] for p in path]
+    sys1 = [p[4] for p in path]
+    sys2 = [p[5] for p in path]
+    drops = [(p[0], p[1], p[2]) for p in path if p[6]]
+
+    fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True)
+    fig.suptitle(f"Simulation Trajectory — Policy {policy} ({POLICY_NAMES[policy]}) [0, {t_end} min]", fontsize=13)
+
+    # 1. Queue lengths (waiting requests) + capacities + drop markers
+    axes[0].step(times, q1, where="post", label="Queue 1 (Type 1)", color="#1f77b4", linewidth=1.5)
+    axes[0].step(times, q2, where="post", label="Queue 2 (Type 2)", color="#ff7f0e", linewidth=1.5)
+    axes[0].axhline(params.N1, color="#1f77b4", linestyle="--", alpha=0.5, label=f"N1 Capacity ({params.N1})")
+    axes[0].axhline(params.N2, color="#ff7f0e", linestyle="--", alpha=0.5, label=f"N2 Capacity ({params.N2})")
+    drops = [p for p in path if p[6]]
+    if drops:
+        drop_t = [p[0] for p in drops]
+        drop_y = [params.N1 if p[6] == 1 else params.N2 for p in drops]
+        axes[0].scatter(drop_t, drop_y, color="red", marker="x", zorder=5, label="Dropped Request")
+    axes[0].set_ylabel("Requests in Queue")
+    axes[0].legend(loc="upper right", ncol=3, fontsize=8)
+    axes[0].grid(True, alpha=0.3)
+
+    # 2. Total requests in system (Queue + Server)
+    axes[1].step(times, sys1, where="post", label="Type 1 in System", color="#1f77b4", alpha=0.8)
+    axes[1].step(times, sys2, where="post", label="Type 2 in System", color="#ff7f0e", alpha=0.8)
+    axes[1].step(times, [a + b for a, b in zip(sys1, sys2)], where="post",
+                 label="Total in System", color="#2ca02c", linewidth=1.5)
+    axes[1].set_ylabel("Total Requests in System")
+    axes[1].legend(loc="upper right", ncol=3, fontsize=8)
+    axes[1].grid(True, alpha=0.3)
+
+    # 3. Server state (0 = Idle, 1 = Serving Type 1, 2 = Serving Type 2)
+    axes[2].step(times, srv, where="post", color="#9467bd", linewidth=1.5)
+    axes[2].set_yticks([0, 1, 2])
+    axes[2].set_yticklabels(["Idle (0)", "Type 1 (1)", "Type 2 (2)"])
+    axes[2].set_ylabel("Server Status")
+    axes[2].set_xlabel("Simulation Time t [minutes]")
+    axes[2].grid(True, alpha=0.3)
+
+    plt.tight_layout()
+    plt.show()
 
 
 # ---------------------------------------------------------------- output analysis
@@ -215,6 +280,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--priority-class", type=int, choices=(1, 2), default=1)
     ap.add_argument("--trace", type=int, default=0, help="print the first K events of one run")
+    ap.add_argument("--plot", action="store_true", help="plot queues, requests in system, and server state")
     args = ap.parse_args()
 
     policy = args.policy
@@ -227,11 +293,18 @@ def main():
         ap.error("t must be a positive finite number")
 
     params = Params()
-    if args.trace:
-        print("\nTrace of replication 0:")
-        Simulator(params, policy, args.seed, 0, args.priority_class).run(t_end, trace=args.trace)
+    path = [(0.0, 0, 0, 0, 0, 0, False)] if args.plot else None
+
+    if args.trace or args.plot:
+        if args.trace:
+            print("\nTrace of replication 0:")
+        Simulator(params, policy, args.seed, 0, args.priority_class).run(t_end, trace=args.trace, path=path)
+
     res = replicate(params, policy, t_end, args.reps, args.seed, args.priority_class)
     print_report(res, policy, t_end, args.reps, args.priority_class)
+
+    if args.plot:
+        plot_trajectory(path, params, policy, t_end)
 
 
 if __name__ == "__main__":
