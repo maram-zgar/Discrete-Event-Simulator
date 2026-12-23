@@ -1,0 +1,104 @@
+
+# ==========================================
+# Python
+# ==========================================
+
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+*.so
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+virtualenv/
+
+# Python packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# ==========================================
+# VS Code
+# ==========================================
+
+.vscode/
+*.code-workspace
+
+# ==========================================
+# Operating System
+# ==========================================
+
+.DS_Store
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ==========================================
+# Temporary and log files
+# ==========================================
+
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+~*
+
+# ==========================================
+# Simulation outputs
+# ==========================================
+
+# Generated plots and temporary results
+simulation_output/
+results/
+output/
+plots/
+
+# Generated data files (uncomment if these
+# are temporary and can be regenerated)
+# *.csv
+# *.json
+# *.xlsx
+
+# ==========================================
+# LaTeX / PDF generated files
+# ==========================================
+
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.lot
+*.out
+*.synctex.gz
+*.toc
+*.nav
+*.snm
+*.vrb
+*.xdv
+
+# ==========================================
+# MATLAB (if applicable)
+# ==========================================
+
+*.asv
+*.m~
