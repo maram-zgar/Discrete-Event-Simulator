@@ -133,3 +133,99 @@ Handles the completion of a service:
 5. If a request is waiting, it immediately starts service.
 
 **Important:** Services are non-preemptive. Once a request starts being served, it continues until completion, regardless of which requests arrive afterward.
+
+### Statistics and state tracking
+
+#### `number_in_system()`
+
+Returns the total number of requests belonging to a given class currently in the system.
+
+It includes:
+- Requests waiting in the corresponding queue.
+- The request currently being served, if it belongs to that class.
+
+This is important because the queue capacity does not include the request under service.
+
+#### `accumulate()`
+
+Collects time-based statistics between consecutive events.
+
+Since the system state remains unchanged between events, the simulator calculates the elapsed time:
+
+$$
+\Delta t = t_{\text{new}} - t_{\text{current}}
+$$
+
+It then updates:
+
+- **Busy time:** adds the elapsed time if the server is serving a request.
+- **Area under the number-in-system curve:** adds the number of requests multiplied by the elapsed time.
+
+For each class:
+
+$$
+A_i = \int_0^t N_i(\tau)\,d\tau
+$$
+
+This allows us to calculate the time-average number of requests in the system.
+
+#### `snapshot()`
+
+Returns a readable representation of the current simulation state, including both queue lengths and the server status. It is mainly used for debugging and event tracing.
+
+### Main simulation loop: `run()`
+
+This is the central method of the simulator. It executes the discrete-event simulation over the interval $[0,t]$.
+
+**1. Initialization**
+
+The simulation starts at time zero with:
+- Both queues empty.
+- The server idle.
+- All statistical counters initialized to zero.
+- The alternating policy initialized to prefer type 1.
+
+**2. Initial event scheduling**
+
+The first arrival of each request class is generated using its exponential interarrival-time distribution. An additional `END` event is scheduled at the user-defined final time $t$.
+
+**3. Event processing**
+
+The simulator repeatedly extracts the earliest event from the Future Event List.
+
+For each event:
+1. Accumulates statistics over the elapsed time.
+2. Advances the simulation clock.
+3. Processes the event according to its type.
+4. Optionally prints a state trace for debugging.
+
+The simulation stops when the `END` event is reached.
+
+**4. Results**
+
+After the simulation ends, `results()` calculates the performance metrics.
+
+### Performance metrics: `results()`
+
+The simulator evaluates the following metrics over $[0,t]$:
+
+| Metric | Formula | Meaning |
+|---|---|---|
+| Throughput | $\frac{C}{t}$ | Completed requests per minute. |
+| Loss rate | $\frac{L}{t}$ | Discarded requests per minute. |
+| Loss probability | $\frac{L}{A}$ | Fraction of arrivals that were discarded. |
+| Mean response time | $\frac{\sum R_i}{C}$ | Average time from arrival to departure. |
+| Server utilization | $\frac{T_{\text{busy}}}{t}$ | Fraction of time the server is busy. |
+
+Where:
+- $C$ = number of completed requests.
+- $L$ = number of lost requests.
+- $A$ = number of arrivals.
+- $R_i$ = response time of each completed request.
+- $T_{\text{busy}}$ = total time the server was busy.
+
+All metrics are calculated for the entire system and separately for each request class, except server utilization, which is calculated for the whole server.
+
+The `ratio()` helper returns `NaN` when its denominator is zero, since the corresponding metric cannot be defined in that case.
+
+**Important distinction:** Throughput and loss rate are measured per unit of time, whereas loss probability is a proportion of incoming requests.

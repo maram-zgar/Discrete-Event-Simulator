@@ -78,3 +78,82 @@ class Simulator:
         nxt = self.select_queue()                    # non-preemptive: decide only now
         if nxt is not None:
             self.start_service(nxt, self.queue[nxt].popleft())   # FIFO inside a queue
+
+    # ------------------------------------------------------------ statistics
+    def number_in_system(self, cls):
+        return len(self.queue[cls]) + (1 if self.server and self.server[0] == cls else 0)
+
+    def accumulate(self, new_time):
+        """The state is constant between two events: add (value x duration)."""
+        dt = new_time - self.clock
+        if self.server is not None:
+            self.busy_time += dt
+        for c in (1, 2):
+            self.area[c] += self.number_in_system(c) * dt
+
+    def snapshot(self):
+        server = "idle" if self.server is None else f"type {self.server[0]}"
+        return f"q1={len(self.queue[1])} q2={len(self.queue[2]):<2} server={server}"
+
+
+    # ------------------------------------------------------------ main loop
+    def run(self, t_end, trace=0, path=None):
+        """Simulate [0, t_end]. trace = events to print; path = list collecting (t, q1, q2)."""
+        if t_end <= 0:
+            raise ValueError("the final time t must be positive")
+        # --- initial state: empty system, idle server
+        self.clock = 0.0
+        self.queue = {1: deque(), 2: deque()}
+        self.server = None
+        self.last_served = 2          # so that 'alternating' starts by preferring type 1
+        # --- statistics
+        self.arrivals = {1: 0, 2: 0}
+        self.lost = {1: 0, 2: 0}
+        self.completed = {1: 0, 2: 0}
+        self.response_sum = {1: 0.0, 2: 0.0}
+        self.area = {1: 0.0, 2: 0.0}
+        self.busy_time = 0.0
+        # --- initial Future Event List
+        self.fel = []
+        self.schedule(self.exponential("arr1", self.p.lam1), ARRIVAL_1)
+        self.schedule(self.exponential("arr2", self.p.lam2), ARRIVAL_2)
+        self.schedule(t_end, END)
+
+        count = 0
+        while True:
+            time, event = heapq.heappop(self.fel)    # 1. next event
+            self.accumulate(time)                    # 2. statistics of the elapsed interval
+            self.clock = time                        # 3. advance the clock (next-event)
+            if event == END:
+                break
+            before = self.snapshot() if count < trace else ""
+            if event == DEPARTURE:                   # 4. change state, schedule events
+                self.departure()
+            else:
+                self.arrival(1 if event == ARRIVAL_1 else 2)
+            if count < trace:
+                print(f"t={time:8.3f}  {EVENT_NAMES[event]:<15} [{before}] -> [{self.snapshot()}]")
+                count += 1
+            if path is not None:
+                path.append((time, len(self.queue[1]), len(self.queue[2])))
+        return self.results(t_end)
+
+    def results(self, t):
+        """Performance metrics of this replication over [0, t]."""
+        def ratio(a, b):
+            return a / b if b else float("nan")     # undefined, not zero
+
+        out = {}
+        for suffix, classes in (("", (1, 2)), ("_1", (1,)), ("_2", (2,))):
+            done = sum(self.completed[c] for c in classes)
+            lost = sum(self.lost[c] for c in classes)
+            arrived = sum(self.arrivals[c] for c in classes)
+            out["throughput" + suffix] = done / t
+            out["loss_rate" + suffix] = lost / t
+            out["loss_probability" + suffix] = ratio(lost, arrived)
+            out["response_time" + suffix] = ratio(sum(self.response_sum[c] for c in classes), done)
+            out["mean_in_system" + suffix] = sum(self.area[c] for c in classes) / t
+        out["utilization"] = self.busy_time / t
+        return out
+
+
